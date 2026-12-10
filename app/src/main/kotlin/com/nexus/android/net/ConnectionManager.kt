@@ -7,6 +7,7 @@ import android.util.Log
 import com.nexus.android.data.ContactDao
 import com.nexus.android.data.ContactEntity
 import com.nexus.android.data.NexusDatabase
+import com.nexus.android.net.relay.RelayClient
 import com.nexus.android.identity.IdentityRepository
 import network.nexus.core.app.ParticipationMode
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +30,7 @@ import network.nexus.core.proto.Handshake
 import network.nexus.core.proto.HandshakeError
 import network.nexus.core.proto.MessageCodec
 import network.nexus.core.proto.RecordType
+import network.nexus.core.proto.RelayCodec
 import network.nexus.core.proto.Records
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -218,10 +220,34 @@ class ConnectionManager(
         reconnectAttempts[peerId] = attempt
     }
 
-    fun sendMessage(peerId: String, messageBytes: ByteArray): Boolean {
+    private val relayClient by lazy { RelayClient(context, this, contactDao) }
+
+    /** Federated fallback: ask a known volunteer to carry the ciphertext. */
+    suspend fun relayMessage(destPeerId: String, envelope: ByteArray): Boolean {
+        val candidates = contactDao.allList()
+        for (candidate in candidates) {
+            if (candidate.peerId == destPeerId) continue
+            if (sessions.containsKey(candidate.peerId)) {
+                if (relayClient.sendViaRelay(candidate.peerId, destPeerId, envelope)) return true
+            }
+        }
+        return false
+    }
+
+    fun relayVolunteerEnabled(): Boolean = relayClient.isVolunteer()
+
+    fun setRelayVolunteer(on: Boolean) = relayClient.setVolunteer(on)
+
+    fun relayStats(): Pair<Int, Long> = relayClient.relayedMessages to relayClient.relayedBytes
+
+    fun sendMessage(peerId: String, messageBytes: ByteArray): Boolean =
+        sendRecord(peerId, RecordType.MSG, Records.msgPayload(null, messageBytes))
+
+    /** Generic sealed-record send (used by direct messages and the relay fallback). */
+    fun sendRecord(peerId: String, type: Int, payload: ByteArray): Boolean {
         val session = sessions[peerId] ?: return false
         return try {
-            session.sendRecord(Records.msgPayload(null, messageBytes))
+            session.sendRecord(payload.copyOf())
             true
         } catch (e: Exception) {
             Log.e(TAG, "send failed", e)
@@ -450,6 +476,20 @@ class ConnectionManager(
                 false
             }
             RecordType.AUTH -> true // duplicate auth ignored
+            RecordType.RELAY -> {
+                val dest = RelayCodec.parse(payload)?.destPeerId ?: return true
+                val myPeerId = runCatching { identityRepository.requirePeerId() }.getOrNull()
+                if (dest == myPeerId) return true // addressed to us — should arrive as MSG, never as relay
+                scope.launch {
+                    if (!sessions.containsKey(dest)) connectNow(dest)
+                    val forwarded = sendRecord(dest, RecordType.MSG, RelayCodec.parse(payload)?.inner ?: return@launch)
+                    if (forwarded) {
+                        relayClient.relayedMessages++
+                        relayClient.relayedBytes += payload.size.toLong()
+                    }
+                }
+                true
+            }
             else -> true
         }
     }

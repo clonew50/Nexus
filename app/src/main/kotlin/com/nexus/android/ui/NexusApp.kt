@@ -205,6 +205,9 @@ private fun ReadyShell(
     val stats by vm.stats.collectAsState()
     val messages by vm.messages.collectAsState()
     val mode by vm.participationMode.collectAsState()
+    val proximityEnabled by vm.proximityEnabled.collectAsState()
+    val proximityPeers by vm.proximityPeers.collectAsState()
+    val relayVolunteer by vm.relayVolunteer.collectAsState()
 
     val connectedPeerIds: Set<String> = remember(stats.connectedPeers, contacts.size) {
         contacts.mapNotNull { contact ->
@@ -329,6 +332,11 @@ private fun ReadyShell(
                 onBack = { tab = 0 },
                 inviteHint = inviteHint,
                 onInviteHintChange = vm::setInviteHint,
+                proximityEnabled = proximityEnabled,
+                onProximityToggle = vm::setProximityEnabled,
+                proximityPeers = proximityPeers,
+                relayVolunteer = relayVolunteer,
+                onRelayToggle = vm::setRelayVolunteer,
             )
         }
     }

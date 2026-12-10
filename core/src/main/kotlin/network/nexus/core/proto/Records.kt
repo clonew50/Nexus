@@ -11,6 +11,7 @@ object RecordType {
     const val MSG = 2
     const val ACK = 3
     const val CLOSE = 4
+    const val RELAY = 5
 }
 
 /**

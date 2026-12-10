@@ -31,6 +31,74 @@ class NexusViewModel(application: Application) : AndroidViewModel(application) {
     val stats = app.connectionManager.stats
     val participationMode = MutableStateFlow(app.connectionManager.participationMode)
 
+    // ---------- proximity transports (stage B) ----------
+
+    val proximityEnabled = MutableStateFlow(
+        NexusApplication.isProximityEnabled(getApplication())
+    )
+
+    val proximityPeers: StateFlow<Int> = app.proximityTransports.discovered
+        .map { it.size }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    fun setProximityEnabled(on: Boolean) {
+        if (on && !proximityPermissionsGranted()) {
+            // Without the runtime grants (API33+) Wi-Fi Direct + BT discovery cannot run.
+            // The toggle stays OFF so the UI reflects the real state.
+            NexusApplication.setProximityEnabled(getApplication(), false)
+            proximityEnabled.value = false
+            info.value = "يحتاج صلاحيات الجهاز القريب (واي-فاي مباشر/بلوتوث) من إعدادات النظام"
+            return
+        }
+        NexusApplication.setProximityEnabled(getApplication(), on)
+        proximityEnabled.value = on
+        val transports = app.proximityTransports
+        viewModelScope.launch {
+            runCatching { if (on) transports.startAll() else transports.stopAll() }
+        }
+        info.value = if (on) {
+            "تم تشغيل البحث المحلي (واي-فاي مباشر + بلوتوث)"
+        } else {
+            "تم إيقاف البحث المحلي"
+        }
+    }
+
+    /** True when every permission needed by both proximity transports is granted. */
+    fun proximityPermissionsGranted(): Boolean {
+        val context = getApplication<Application>()
+        val needed = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            listOf(
+                android.Manifest.permission.NEARBY_WIFI_DEVICES,
+                android.Manifest.permission.BLUETOOTH_CONNECT,
+                android.Manifest.permission.BLUETOOTH_SCAN,
+            )
+        } else {
+            listOf(
+                android.Manifest.permission.ACCESS_FINE_LOCATION,
+                android.Manifest.permission.BLUETOOTH,
+                android.Manifest.permission.BLUETOOTH_ADMIN,
+            )
+        }
+        return needed.all { permission ->
+            androidx.core.content.ContextCompat.checkSelfPermission(context, permission) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    // ---------- federated relay (stage C) ----------
+
+    val relayVolunteer = MutableStateFlow(app.connectionManager.relayVolunteerEnabled())
+
+    fun setRelayVolunteer(on: Boolean) {
+        app.connectionManager.setRelayVolunteer(on)
+        relayVolunteer.value = on
+        info.value = if (on) {
+            "تطوع التوجيه مفعّل — جهازك قد يساعد الآخرين (استهلاك بيانات/بطارية)"
+        } else {
+            "تم إيقاف تطوع التوجيه"
+        }
+    }
+
     val conversations: StateFlow<List<ConversationView>> =
         app.messagePipeline.conversations()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

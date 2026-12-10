@@ -58,14 +58,28 @@ class NexusApplication : Application() {
         }
     }
 
+    val proximityTransports by lazy { com.nexus.android.net.proximity.ProximityTransports(applicationContext) }
+
     override fun onTerminate() {
         if (::connectionManager.isInitialized) connectionManager.shutdown()
+        runCatching { proximityTransports.stopAll() }
         super.onTerminate()
     }
 
     companion object {
         private const val TAG = "Nexus"
         private const val PARTICIPATION_PREFS = "nexus.settings"
+        private const val PROXIMITY_PREFS = "nexus.proximity"
+        private const val PROXIMITY_KEY = "proximity_enabled"
+
+        fun isProximityEnabled(context: Context): Boolean =
+            context.getSharedPreferences(PROXIMITY_PREFS, Context.MODE_PRIVATE)
+                .getBoolean(PROXIMITY_KEY, false)
+
+        fun setProximityEnabled(context: Context, enabled: Boolean) {
+            context.getSharedPreferences(PROXIMITY_PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(PROXIMITY_KEY, enabled).apply()
+        }
 
         @Volatile
         private var instance: NexusApplication? = null

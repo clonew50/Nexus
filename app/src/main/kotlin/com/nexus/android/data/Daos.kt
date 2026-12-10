@@ -29,6 +29,9 @@ interface ContactDao {
     @Query("SELECT peerId FROM contacts")
     suspend fun allPeerIds(): List<String>
 
+    @Query("SELECT * FROM contacts ORDER BY createdAt DESC")
+    suspend fun allList(): List<ContactEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(contact: ContactEntity)
 

@@ -19,7 +19,8 @@ enum class FrameType(val id: Int) {
     PING(0x12),
     PONG(0x13),
     DATA(0x20),
-    CLOSE(0x2F);
+    CLOSE(0x2F),
+    RELAY(0x30);
 
     companion object {
         fun from(id: Int): FrameType? = values().firstOrNull { it.id == id }

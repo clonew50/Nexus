@@ -214,12 +214,19 @@ class MessagePipeline(
             )
         )
 
-        if (!connectionManager.sendMessage(peerId, MessageCodec.encode(signed))) {
-            val attempt = 0L
-            messageDao.markAttempt(signed.id, DeliveryState.PENDING, System.currentTimeMillis() + RetryPolicy.nextDelayMs(0))
-            connectionManager.connectNow(peerId)
-        } else {
+        val wireBytes = MessageCodec.encode(signed)
+        if (connectionManager.sendMessage(peerId, wireBytes)) {
             messageDao.updateState(signed.id, DeliveryState.SENT)
+        } else {
+            // Direct session failed: before parking the message in the outbox,
+            // offer it to a volunteer relay if one is reachable (CGNAT path).
+            val relayed = runCatching { connectionManager.relayMessage(peerId, wireBytes) }.getOrDefault(false)
+            if (relayed) {
+                messageDao.updateState(signed.id, DeliveryState.SENT)
+            } else {
+                messageDao.markAttempt(signed.id, DeliveryState.PENDING, System.currentTimeMillis() + RetryPolicy.nextDelayMs(0))
+                connectionManager.connectNow(peerId)
+            }
         }
         return Result.success(signed)
     }

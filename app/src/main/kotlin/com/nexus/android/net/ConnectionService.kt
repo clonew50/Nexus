@@ -93,6 +93,7 @@ class ConnectionService : Service() {
             } else {
                 app.connectionManager.startListening()
             }
+            if (NexusApplication.isProximityEnabled(this)) app.proximityTransports.startAll()
         }.onFailure { android.util.Log.w(TAG, "onStartCommand failed", it) }
         return START_STICKY
     }
