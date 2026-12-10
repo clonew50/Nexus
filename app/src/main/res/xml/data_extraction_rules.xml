@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Backups excluded: the identity is device-local and cloud backup is not allowed. -->
+<data-extraction-rules>
+    <cloud-backup disableIfNoEncryptionCapabilities="true" />
+    <device-transfer disableIfNoEncryptionCapabilities="true" />
+</data-extraction-rules>

@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">نكسس</string>
+    <string name="nexus_ascii">Nexus</string>
+
+    <!-- onboarding -->
+    <string name="create_identity">إنشاء هوية</string>
+    <string name="username_hint">اسم المستخدم (اختياري)</string>
+    <string name="restore_backup">استعادة من نسخة احتياطية</string>
+    <string name="paste_invite_or_backup">الصق دعوة أو رابطا</string>
+    <string name="password_hint">كلمة مرور النسخة الاحتياطية</string>
+
+    <!-- navigation -->
+    <string name="nav_home">المحادثات</string>
+    <string name="nav_contacts">الأصدقاء</string>
+    <string name="nav_network">الشبكة</string>
+    <string name="nav_profile">الهوية</string>
+    <string name="nav_settings">الإعدادات</string>
+
+    <!-- actions -->
+    <string name="send">إرسال</string>
+    <string name="scan_qr">مسح رمز QR</string>
+    <string name="add_contact">إضافة صديق</string>
+    <string name="export_backup">تصدير نسخة مشفرة</string>
+    <string name="my_qr">رمز الدعوة الخاص بي</string>
+    <string name="peer_id">معرف النظير</string>
+    <string name="fingerprint">البصمة</string>
+    <string name="connected">متصل</string>
+    <string name="connecting">جارٍ الاتصال…</string>
+    <string name="offline">غير متصل</string>
+    <string name="empty_conversations">لا توجد محادثات بعد</string>
+    <string name="empty_contacts">لا يوجد أصدقاء بعد</string>
+    <string name="message_queued">في طابور الانتظار</string>
+    <string name="message_sent">أُرسل</string>
+    <string name="message_delivered">تم التسليم</string>
+    <string name="message_failed">فشل الإرسال</string>
+    <string name="safety_number">رقم السلامة</string>
+    <string name="verify_identities">تأكد من تطابق رقم السلامة مع صديقك</string>
+</resources>
