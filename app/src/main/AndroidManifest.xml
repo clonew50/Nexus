@@ -53,6 +53,12 @@
         </activity>
 
         <!-- Keeps direct connections alive in the background (Android 12+ FGS rules). -->
+        <!-- debug-only crash catcher screen (CrashReporter); see net/CrashReporter.kt -->
+        <activity
+            android:name=".net.CrashReportActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Nexus" />
+
         <service
             android:name=".net.ConnectionService"
             android:enabled="true"
