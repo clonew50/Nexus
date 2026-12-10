@@ -212,6 +212,7 @@ private fun ReadyShell(
         }.toSet()
     }
     val inviteUri = remember(identity.peerId) { vm.inviteUri() ?: identity.peerId }
+    val inviteHint = remember { vm.inviteHint() }
     val tabs = listOf(
         TabSpec("المحادثات", Icons.Filled.Insights),
         TabSpec("الأصدقاء", Icons.Filled.Group),
@@ -326,6 +327,8 @@ private fun ReadyShell(
                 mode = mode,
                 onModeChange = vm::setParticipationMode,
                 onBack = { tab = 0 },
+                inviteHint = inviteHint,
+                onInviteHintChange = vm::setInviteHint,
             )
         }
     }

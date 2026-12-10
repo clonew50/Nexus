@@ -96,8 +96,35 @@ class NexusViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun inviteUri(): String? {
-        val invite = app.identityRepository.signInvite() ?: return null
+        val hint = getApplication<Application>()
+            .getSharedPreferences("nexus.settings", android.content.Context.MODE_PRIVATE)
+            .getString(InviteHintPrefs.KEY, null)
+            ?.takeIf { it.isNotBlank() }
+        val invite = app.identityRepository.signInvite(hint) ?: return null
         return network.nexus.core.id.InviteCodec.toUri(invite)
+    }
+
+    /** Persists the address (host:port) embedded in this device's invites. */
+    fun setInviteHint(hint: String) {
+        val clean = hint.trim()
+        if (clean.isNotEmpty() && network.nexus.core.util.TcpEndpoint.parse(clean) == null) {
+            error.value = "عنوان غير صالح — الشكل host:port أو [v6]:port"
+            return
+        }
+        getApplication<Application>()
+            .getSharedPreferences("nexus.settings", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putString(InviteHintPrefs.KEY, clean)
+            .apply()
+        info.value = if (clean.isEmpty()) "تم إلغاء عنوان الدعوة" else "تم حفظ عنوان الدعوة"
+    }
+
+    fun inviteHint(): String = getApplication<Application>()
+        .getSharedPreferences("nexus.settings", android.content.Context.MODE_PRIVATE)
+        .getString(InviteHintPrefs.KEY, "") ?: ""
+
+    private object InviteHintPrefs {
+        const val KEY = "invite_address_hint"
     }
 
     fun wipeIdentity() {
@@ -116,7 +143,8 @@ class NexusViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             runCatching {
                 val invite = app.identityRepository.parseInvite(paste)
-                app.messagePipeline.addContactFromInvite(invite, endpoint.ifBlank { null })
+                val target = endpoint.ifBlank { invite.addressHint ?: "" }
+                app.messagePipeline.addContactFromInvite(invite, target.ifBlank { null })
             }
                 .onSuccess { info.value = "تمت إضافة ${it.getOrNull()?.takeLast(8)}" }
                 .onFailure { error.value = it.message }

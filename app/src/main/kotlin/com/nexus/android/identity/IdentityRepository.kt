@@ -58,7 +58,8 @@ class IdentityRepository(context: Context) {
 
     fun requireIdentity(): Identity = requireSecrets().identity
 
-    fun signInvite(): Invite = InviteCodec.fromIdentity(requireIdentity(), ::sign)
+    fun signInvite(addressHint: String? = null): Invite =
+        InviteCodec.fromIdentity(requireIdentity(), ::sign, addressHint = addressHint?.takeIf { it.isNotBlank() })
 
     /** Parses an invite (accepts uri, base64 blob, or raw JSON-ish text). */
     fun parseInvite(text: String): Invite = try {

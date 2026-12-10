@@ -190,7 +190,14 @@ class ConnectionManager(
         if (secrets.peerId == peerId) return
         val contact = contactDao.find(peerId)
         if (contact == null || contact.endpoints.isEmpty()) {
-            updateStats { it.copy(lastError = "no endpoint for $peerId") }
+            Log.w(TAG, "no endpoint for $peerId — needs local discovery or a manual host:port")
+            updateStats {
+                it.copy(
+                    lastError = "لا يوجد عنوان معروف لهذا الجهاز بعد.\n" +
+                        "• الجهازان على نفس الواي-فاي ووضع \"نشط\"؟ (اكتشاف تلقائي)\n" +
+                        "• أو أدخل عنوان host:port يدوياً عند إضافة الصديق"
+                )
+            }
             return
         }
         val candidateEndpoints = contact.endpoints.split(",").map { it.trim() }.filter { it.isNotEmpty() }

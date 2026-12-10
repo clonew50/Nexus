@@ -98,7 +98,7 @@ fun ContactsScreen(
                 enabled = true,
                 isError = !endpointIsValid,
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("عنوان مختار (host:port) — اتركه فارغاً للاكتشاف المحلي") },
+                label = { Text("عنوان اختياري (host:port) — يُملأ تلقائياً من الدعوة أو يُكتشف محلياً") },
             )
             Spacer(Modifier.height(8.dp))
             Button(onClick = onAddContact, enabled = pasteText.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
