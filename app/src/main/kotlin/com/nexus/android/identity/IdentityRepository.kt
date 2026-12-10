@@ -42,7 +42,11 @@ class IdentityRepository(context: Context) {
     private var secrets: IdentitySecrets? = null
 
     init {
-        secrets = vault.loadWrapped()?.let { restore(it) }
+        // Never let a corrupt/unreadable stored identity kill process start:
+        // a launch-time exception here means the app crashes on every open.
+        secrets = runCatching { vault.loadWrapped()?.let { restore(it) } }
+            .onFailure { android.util.Log.e("IdentityRepository", "stored identity unreadable", it) }
+            .getOrNull()
         _state.value = secrets?.let(::ready) ?: IdentityState.NoIdentity
     }
 
@@ -121,24 +125,29 @@ class IdentityRepository(context: Context) {
     }
 
     private fun restore(wrapped: ByteArray): IdentitySecrets? {
-        val record = vault.unwrap(wrapped) ?: return null
-        val reader = ByteReader(record)
-        val version = reader.u8()
-        if (version != 1) return null
-        val seed = reader.take(32)
-        val xPriv = reader.take(32)
-        val peerId = ByteUtils.readString(reader) ?: return null
-        val username = ByteUtils.readString(reader)
-        val createdAt = reader.u64()
-        if (!network.nexus.core.id.PeerId.isValid(peerId)) return null
-        val identity = Identity(
-            peerId,
-            username,
-            NexusCrypto.ed25519PublicKey(seed),
-            NexusCrypto.x25519PublicKey(xPriv),
-            createdAt,
-        )
-        return IdentitySecrets(identity, seed, xPriv)
+        try {
+            val record = vault.unwrap(wrapped) ?: return null
+            val reader = ByteReader(record)
+            val version = reader.u8()
+            if (version != 1) return null
+            val seed = reader.take(32)
+            val xPriv = reader.take(32)
+            val peerId = ByteUtils.readString(reader) ?: return null
+            val username = ByteUtils.readString(reader)
+            val createdAt = reader.u64()
+            if (!network.nexus.core.id.PeerId.isValid(peerId)) return null
+            val identity = Identity(
+                peerId,
+                username,
+                NexusCrypto.ed25519PublicKey(seed),
+                NexusCrypto.x25519PublicKey(xPriv),
+                createdAt,
+            )
+            return IdentitySecrets(identity, seed, xPriv)
+        } catch (e: Exception) {
+            android.util.Log.e("IdentityRepository", "restore failed", e)
+            return null
+        }
     }
 
     private fun ready(value: IdentitySecrets) = IdentityState.Ready(

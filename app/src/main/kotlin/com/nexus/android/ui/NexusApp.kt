@@ -1,23 +1,29 @@
 package com.nexus.android.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +38,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import android.content.Intent
 import android.widget.Toast
 import com.nexus.android.MainActivity
 import com.nexus.android.identity.IdentityState
@@ -72,6 +79,33 @@ fun NexusApp(vm: NexusViewModel) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
 
+    // Gate: if the previous launch crashed fatally, show the stored trace first.
+    var crashTrace by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        crashTrace = com.nexus.android.net.CrashReporter.readLast(context)
+    }
+    crashTrace?.let { trace ->
+        CrashGateScreen(
+            trace = trace,
+            onDismiss = {
+                com.nexus.android.net.CrashReporter.clearLast(context)
+                crashTrace = null
+            },
+            onShare = {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, trace)
+                }
+                context.startActivity(Intent.createChooser(send, "إرسال سجل الانهيار"))
+            },
+            onCopy = {
+                clipboard.setText(AnnotatedString(trace))
+                Toast.makeText(context, "تم نسخ السجل", Toast.LENGTH_SHORT).show()
+            },
+        )
+        return
+    }
+
     when (identity) {
         is IdentityState.Loading -> Column(
             modifier = Modifier.fillMaxSize(),
@@ -100,6 +134,48 @@ fun NexusApp(vm: NexusViewModel) {
 }
 
 private data class TabSpec(val label: String, val icon: ImageVector)
+
+/**
+ * Shown right after a fatal launch: the stored stack trace with copy / share /
+ * continue actions. Dismiss deletes the trace file.
+ */
+@Composable
+private fun CrashGateScreen(
+    trace: String,
+    onDismiss: () -> Unit,
+    onShare: () -> Unit,
+    onCopy: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.Top,
+        horizontalAlignment = Alignment.Start,
+    ) {
+        Text(
+            text = "سجل الانهيار السابق",
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.headlineSmall,
+        )
+        Text(
+            text = "حدث انهيار في التشغيل السابق. انسخ النص وأرسله، أو تابع عادياً.",
+            modifier = Modifier.padding(top = 6.dp, bottom = 12.dp),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+            text = trace,
+            modifier = Modifier.padding(bottom = 16.dp),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = onCopy) { Text("نسخ") }
+            Button(onClick = onShare) { Text("مشاركة") }
+            Button(onClick = onDismiss) { Text("متابعة") }
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

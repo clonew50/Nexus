@@ -32,8 +32,14 @@ class ConnectionService : Service() {
         super.onCreate()
         notifications = Notifications(this)
         val app = NexusApplication.from(this)
-        startForegroundCompat()
-        scheduleWakeLock()
+        runCatching { scheduleWakeLock() }
+        runCatching { startForegroundCompat() }.onFailure {
+            // A foreground-service rejection (Android 12+ start restrictions) must
+            // never take the process down; keep a background-only service instead.
+            android.util.Log.w(TAG, "startForeground failed, continuing without it", it)
+            stopSelf()
+            return
+        }
         observeInbound(app)
     }
 
@@ -79,13 +85,15 @@ class ConnectionService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val app = NexusApplication.from(this)
-        val mode = NexusApplication.loadParticipationMode(this)
-        app.connectionManager.participationMode = mode
-        if (mode == ParticipationMode.OFFLINE) {
-            stopSelf()
-        } else {
-            app.connectionManager.startListening()
-        }
+        runCatching {
+            val mode = NexusApplication.loadParticipationMode(this)
+            app.connectionManager.participationMode = mode
+            if (mode == ParticipationMode.OFFLINE) {
+                stopSelf()
+            } else {
+                app.connectionManager.startListening()
+            }
+        }.onFailure { android.util.Log.w(TAG, "onStartCommand failed", it) }
         return START_STICKY
     }
 
@@ -98,13 +106,17 @@ class ConnectionService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        private const val TAG = "Nexus"
+
         fun start(context: Context) {
-            val intent = Intent(context, ConnectionService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
+            runCatching {
+                val intent = Intent(context, ConnectionService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            }.onFailure { android.util.Log.w(TAG, "service start rejected", it) }
         }
 
         fun stop(context: Context) {

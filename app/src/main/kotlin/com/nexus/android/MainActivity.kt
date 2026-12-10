@@ -6,13 +6,30 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.nexus.android.net.ConnectionService
+import com.nexus.android.net.CrashReporter
 import network.nexus.core.app.ParticipationMode
 import com.nexus.android.ui.NexusApp
 import com.nexus.android.ui.NexusViewModel
@@ -36,13 +53,47 @@ class MainActivity : ComponentActivity() {
         handleShareIntent(intent)
 
         val app = NexusApplication.from(this)
+
+        // The trace of the previous fatal launch (if any) outranks everything.
+        val previousCrash = runCatching { CrashReporter.readLast(this) }.getOrNull()
+        val startBlocker = previousCrash ?: NexusApplication.containerError
+
+        if (startBlocker != null) {
+            setContent {
+                NexusTheme {
+                    FatalScreen(
+                        title = if (previousCrash != null) "سجل الانهيار السابق" else "فشل تشغيل المكوّنات",
+                        trace = startBlocker,
+                        onDismiss = {
+                            if (previousCrash != null) CrashReporter.clearLast(this)
+                            recreate()
+                        },
+                    )
+                }
+            }
+            return
+        }
+
         if (app.connectionManager.participationMode != ParticipationMode.OFFLINE) {
             ConnectionService.start(this)
         }
 
-        setContent {
-            NexusTheme {
-                NexusApp(vm = viewModel)
+        runCatching {
+            setContent {
+                NexusTheme {
+                    NexusApp(vm = viewModel)
+                }
+            }
+        }.onFailure { error ->
+            Log.e("Nexus", "setContent failed", error)
+            setContent {
+                NexusTheme {
+                    FatalScreen(
+                        title = "تعذّر فتح الواجهة",
+                        trace = error.stackTraceToString(),
+                        onDismiss = { recreate() },
+                    )
+                }
             }
         }
     }
@@ -79,5 +130,38 @@ class MainActivity : ComponentActivity() {
     companion object {
         @Volatile
         var inviteHandoff: String? = null
+    }
+}
+
+/**
+ * Last-resort diagnostic screen: guarantees the user sees something readable
+ * (a trace, copy and dismiss action) instead of a black window + ANR.
+ */
+@androidx.compose.runtime.Composable
+private fun FatalScreen(title: String, trace: String, onDismiss: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.Top,
+        horizontalAlignment = Alignment.Start,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.error,
+        )
+        Text(
+            text = "انسخ هذا النص وأرسله لفريق التطوير:",
+            modifier = Modifier.padding(top = 6.dp, bottom = 12.dp),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+            text = trace,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(bottom = 16.dp),
+        )
+        Button(onClick = onDismiss) { Text("متابعة") }
     }
 }
