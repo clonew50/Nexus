@@ -5,6 +5,7 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
+import network.nexus.core.id.PeerId as NexusPeerId
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.atomic.AtomicBoolean
@@ -69,7 +70,7 @@ class NetworkDiscovery(private val context: Context) {
             }
 
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
-                val peerId = serviceInfo.serviceName
+                val peerId = PeerIdFor(serviceInfo)
                 _discovered.updateMap { remove(peerId) }
                 onPeerLost?.invoke(peerId)
             }
@@ -83,14 +84,21 @@ class NetworkDiscovery(private val context: Context) {
         }
     }
 
-    /** Advertises this device under its PeerID name with the TCP port [port]. */
+    /**
+     * Advertises this device under its PeerID name with the TCP port [port].
+     * The DNS-SD service *instance* name must be a valid single label: lowercase
+     * letters/digits only (the full PeerID contains ':' which mDNS rejects), so
+     * the name is the 50-char base36 body and the full PeerID travels in a TXT
+     * attribute. Discovery maps back via [peerIdFor].
+     */
     fun startAdvertising(peerId: String, port: Int) {
         if (nsd == null || !advertising.compareAndSet(false, true)) return
         val info = NsdServiceInfo().apply {
-            serviceName = peerId
+            serviceName = NsdName.of(peerId)
             serviceType = ConnectionManager.SERVICE_TYPE
             this.port = port
             setAttribute("v", "1")
+            setAttribute("pid", peerId)
         }
         val listener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(registered: NsdServiceInfo) {
@@ -142,26 +150,41 @@ class NetworkDiscovery(private val context: Context) {
     private val inFlight: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     private fun resolve(nsd: NsdManager, serviceInfo: NsdServiceInfo) {
-        val peerId = serviceInfo.serviceName ?: return
-        if (!inFlight.add(peerId)) return
+        val serviceName = serviceInfo.serviceName ?: return
+        if (!inFlight.add(serviceName)) return
         runCatching {
             nsd.resolveService(serviceInfo, object : NsdManager.ResolveListener {
                 override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
-                    inFlight.remove(peerId)
+                    inFlight.remove(serviceName)
                 }
 
                 override fun onServiceResolved(resolved: NsdServiceInfo) {
-                    inFlight.remove(peerId)
+                    inFlight.remove(serviceName)
                     val host = resolved.host?.hostAddress ?: return
                     val port = resolved.port
-                    val peer = DiscoveredPeer(peerId, host, port)
-                    _discovered.updateMap { put(peerId, peer) }
+                    val realPeerId = PeerIdFor(resolved)
+                    val peer = DiscoveredPeer(realPeerId, host, port)
+                    _discovered.updateMap { put(realPeerId, peer) }
                     onPeerFound?.invoke(peer)
                 }
             })
         }.onFailure {
-            inFlight.remove(peerId)
+            inFlight.remove(serviceName)
         }
+    }
+
+    /** True PeerID from a resolved/lost NsdServiceInfo (TXT pid, legacy name fallback). */
+    private fun PeerIdFor(info: NsdServiceInfo): String {
+        val txt = runCatching { info.attributes["pid"]?.toString(Charsets.UTF_8) }.getOrNull()
+        val full = txt?.takeIf { it.startsWith(NexusPeerId.PREFIX) }
+        return full ?: (NexusPeerId.PREFIX + (info.serviceName ?: ""))
+    }
+
+    /** Safe DNS label for a PeerID (strip prefix; body is already [a-z0-9]{50}). */
+    private object NsdName {
+        fun of(peerId: String): String =
+            peerId.removePrefix(NexusPeerId.PREFIX).takeIf { it.length == 50 && it.all { c -> c in 'a'..'z' || c in '0'..'9' } }
+                ?: "nexus${kotlin.math.abs(peerId.hashCode()).toString(36)}"
     }
 
     private inline fun MutableStateFlow<Map<String, DiscoveredPeer>>.updateMap(block: MutableMap<String, DiscoveredPeer>.() -> Unit) {
